@@ -1,9 +1,10 @@
 
-name: Deploy Neymar Run
+name: Neymar Run - Publicar jogo
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -11,17 +12,22 @@ permissions:
   pages: write
   id-token: write
 
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Baixar arquivos
+      - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Configurar Node
+      - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Instalar dependências
         run: npm install
@@ -29,10 +35,10 @@ jobs:
       - name: Compilar jogo
         run: npm run build
 
-      - name: Configurar Pages
+      - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Enviar arquivos
+      - name: Preparar arquivos
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
@@ -41,9 +47,11 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+
     runs-on: ubuntu-latest
     needs: build
+
     steps:
-      - name: Publicar jogo
+      - name: Publicar Neymar Run
         id: deployment
         uses: actions/deploy-pages@v4
