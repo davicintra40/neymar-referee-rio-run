@@ -1,5 +1,6 @@
 
-name: Neymar Run - Publicar jogo
+
+name: Neymar Run
 
 on:
   push:
@@ -12,43 +13,30 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Baixar projeto
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Configurar Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2
 
-      - name: Instalar dependências
-        run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
 
-      - name: Compilar jogo
-        run: bun run build
+      - run: bun run build
 
-      - name: Configurar GitHub Pages
-        uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v5
 
-       - name: Preparar arquivos
-        uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v3
         with:
-         path: ./.output/public
+          path: .output/public
 
   deploy:
+    needs: build
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
-
     steps:
-      - name: Publicar Neymar Run
-        id: deployment
+      - id: deployment
         uses: actions/deploy-pages@v4
