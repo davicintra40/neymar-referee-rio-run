@@ -101,7 +101,16 @@ export function makeCharacter(p: PlayerSpec, withCard = false): Character {
   if (p.hairStyle === "mohawk") {
     body.add(box(0.2, 0.2, 0.5, hair, 0, 2.1, 0.01));
     body.add(box(0.48, 0.2, 0.1, lam("#3a2414"), 0, 1.95, 0.2));
-  } else {
+  } else if (p.hairStyle === "curly") {
+    body.add(box(0.6, 0.3, 0.6, hair, 0, 2.1, 0.02));
+    body.add(box(0.6, 0.4, 0.16, hair, 0, 1.85, 0.26));
+  } else if (p.hairStyle === "long") {
+    body.add(box(0.5, 0.14, 0.5, hair, 0, 2.08, 0));
+    body.add(box(0.52, 0.62, 0.14, hair, 0, 1.75, 0.25));
+    body.add(box(0.5, 0.07, 0.5, lam("#ffffff"), 0, 1.99, 0)); // headband
+  } else if (p.hairStyle === "tuft") {
+    body.add(box(0.34, 0.1, 0.18, hair, 0, 2.07, -0.14));
+  } else if (p.hairStyle === "short") {
     body.add(box(0.5, 0.14, 0.5, hair, 0, 2.08, 0));
     body.add(box(0.5, 0.26, 0.1, hair, 0, 1.92, 0.21));
   }
@@ -179,6 +188,8 @@ export interface World {
   barriers: THREE.Object3D[];
   banners: THREE.Object3D[];
   buses: THREE.Object3D[];
+  bolas: THREE.Object3D[];
+  copas: THREE.Object3D[];
   coins: THREE.InstancedMesh;
   sky: THREE.Texture;
 }
@@ -269,6 +280,30 @@ function windowTexture(): THREE.CanvasTexture {
   });
 }
 
+const SEC = 48; // stands alternate with open street every SEC metres
+const inStand = (z: number) => Math.floor(-z / SEC) % 2 === 1;
+const SHIRTS = ["#ffd900", "#ffd900", "#ffd900", "#0a9a3c", "#1c46b0", "#ffffff", "#ffe45c"];
+const SKINS = ["#c98f62", "#5b3a27", "#e6b592", "#8a5a3c", "#dba77f"];
+
+function boardTexture(): THREE.CanvasTexture {
+  const t = tex(1024, 64, (c) => {
+    const cols = ["#1c46b0", "#ffd900", "#0a9a3c", "#e1202c"];
+    const words = ["NEYMAR RUN", "GOOOL!", "JOGA BONITO", "É HEXA!"];
+    c.font = "900 38px Arial Black, Arial, sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    for (let k = 0; k < 4; k++) {
+      c.fillStyle = cols[k] ?? "#fff";
+      c.fillRect(k * 256, 0, 256, 64);
+      c.fillStyle = k === 1 ? "#16161a" : "#ffffff";
+      c.fillText(words[k] ?? "", k * 256 + 128, 34, 236);
+    }
+  });
+  t.wrapS = THREE.RepeatWrapping;
+  t.repeat.set(2, 1);
+  return t;
+}
+
 const HOUSE_COLORS = ["#ff7a59", "#ffc93c", "#4fc3f7", "#f06292", "#81c784", "#ba68c8", "#fff3e0", "#ff8a65", "#4db6ac"];
 
 function buildChunk(): THREE.Group {
@@ -311,6 +346,7 @@ function buildChunk(): THREE.Group {
     for (let k = 0; k < CHUNK_LEN / 12; k++) {
       const x = side * 8.6;
       const z = -k * 12 - (side > 0 ? 6 : 0);
+      if (inStand(z)) continue;
       m4.compose(new THREE.Vector3(x, 2.5, z), q, new THREE.Vector3(1, 1, 1));
       trunks.setMatrixAt(i, m4);
       m4.compose(new THREE.Vector3(x, 5.3, z), q, new THREE.Vector3(1, 1, 1));
@@ -320,7 +356,85 @@ function buildChunk(): THREE.Group {
       i++;
     }
   }
+  trunks.count = leaves.count = nuts.count = i;
   g.add(trunks, leaves, nuts);
+
+  // Stands full of fans, with ad boards along the road
+  const stands = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), lam("#c9ced8"), 12);
+  const perRow = Math.floor((SEC - 3) / 0.85);
+  const total = perRow * 3 * 2 * (CHUNK_LEN / SEC / 2);
+  const mkFans = (n: number) => {
+    const grp = new THREE.Group();
+    const bodies = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.7, 0.34), lam("#ffffff"), n);
+    const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), lam("#ffffff"), n);
+    const arms = new THREE.InstancedMesh(new THREE.BoxGeometry(0.72, 0.14, 0.14), lam("#ffffff"), n);
+    grp.add(bodies, heads, arms);
+    g.add(grp);
+    return { grp, bodies, heads, arms, n: 0 };
+  };
+  const fansA = mkFans(Math.ceil(total / 2));
+  const fansB = mkFans(Math.ceil(total / 2));
+  const board = boardTexture();
+  const boardMat = lam("#ffffff", board);
+  const dark = lam("#16161a");
+  let si = 0;
+  let fi = 0;
+  for (let sec = 1; sec < CHUNK_LEN / SEC; sec += 2) {
+    const z0 = sec * SEC;
+    for (const side of [-1, 1]) {
+      for (let stepN = 0; stepN < 3; stepN++) {
+        const h = 0.5 * (stepN + 1);
+        const x = side * (8 + stepN * 0.9);
+        m4.compose(new THREE.Vector3(x, h / 2, -(z0 + SEC / 2)), q, new THREE.Vector3(0.9, h, SEC - 1));
+        stands.setMatrixAt(si++, m4);
+        for (let j = 0; j < perRow; j++) {
+          const f = fi++ % 2 === 0 ? fansA : fansB;
+          const z = -(z0 + 1.5 + j * 0.85);
+          const shirtC = SHIRTS[Math.floor(rnd() * SHIRTS.length)] ?? "#ffd900";
+          const skinC = SKINS[Math.floor(rnd() * SKINS.length)] ?? "#c98f62";
+          m4.makeTranslation(x, h + 0.35, z);
+          f.bodies.setMatrixAt(f.n, m4);
+          f.bodies.setColorAt(f.n, col.set(shirtC));
+          m4.makeTranslation(x, h + 0.87, z);
+          f.heads.setMatrixAt(f.n, m4);
+          f.heads.setColorAt(f.n, col.set(skinC));
+          // arms up for about half of the fans
+          m4.makeTranslation(x, rnd() < 0.5 ? h + 1.02 : h + 0.5, z);
+          f.arms.setMatrixAt(f.n, m4);
+          f.arms.setColorAt(f.n, col.set(skinC));
+          f.n++;
+        }
+      }
+      g.add(box(0.14, 0.95, SEC - 1, [boardMat, boardMat, dark, dark, dark, dark], side * 7.38, 0.475, -(z0 + SEC / 2)));
+    }
+  }
+  for (const f of [fansA, fansB]) f.bodies.count = f.heads.count = f.arms.count = f.n;
+  g.add(stands);
+  g.userData["fansA"] = fansA.grp;
+  g.userData["fansB"] = fansB.grp;
+
+  // Goal-shaped arch over the street
+  const white = lam("#f7f7f7");
+  const archZ = -(SEC * 2 - 1);
+  for (const side of [-1, 1]) g.add(box(0.3, 5.6, 0.3, white, side * 7.3, 2.8, archZ));
+  g.add(box(14.9, 0.3, 0.3, white, 0, 5.6, archZ));
+  const sign = tex(512, 96, (c) => {
+    c.fillStyle = "#0a9a3c";
+    c.fillRect(0, 0, 512, 96);
+    c.fillStyle = "#ffd900";
+    c.fillRect(0, 0, 512, 8);
+    c.fillRect(0, 88, 512, 8);
+    c.font = "900 60px Arial Black, Arial, sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText("NEYMAR RUN", 256, 50);
+  });
+  const signMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(7, 1.3),
+    new THREE.MeshBasicMaterial({ map: sign, side: THREE.DoubleSide }),
+  );
+  signMesh.position.set(0, 4.75, archZ);
+  g.add(signMesh);
 
   // Festive bunting across the street
   const flags = tex(512, 48, (c) => {
@@ -366,6 +480,18 @@ function buildBackdrop(): THREE.Group {
   const white = far("#f4f1ea");
   g.add(box(2.4, 13, 2.4, white, 105, 110, -245));
   g.add(box(13, 2, 2, white, 105, 113.5, -245));
+  const cloud = far("#ffffff");
+  const cr = seeded(7);
+  for (let k = 0; k < 9; k++) {
+    const cx = -170 + k * 42 + cr() * 20;
+    const cy = 60 + cr() * 45;
+    for (let j = 0; j < 3; j++) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(7 + cr() * 5, 10, 8), cloud);
+      puff.scale.y = 0.5;
+      puff.position.set(cx + (j - 1) * 9, cy + (j === 1 ? 2.5 : 0), -225);
+      g.add(puff);
+    }
+  }
   const sun = new THREE.Mesh(new THREE.CircleGeometry(16, 32), far("#fff6c9"));
   sun.position.set(20, 78, -260);
   g.add(sun);
@@ -447,6 +573,70 @@ function makeBus(color: string): THREE.Group {
   return g;
 }
 
+const GOLD = () => new THREE.MeshLambertMaterial({ color: "#ffc61a", emissive: "#a86a00" });
+
+function glowSprite(): THREE.Sprite {
+  const t = tex(128, 128, (c) => {
+    const gr = c.createRadialGradient(64, 64, 4, 64, 64, 64);
+    gr.addColorStop(0, "rgba(255,240,170,0.9)");
+    gr.addColorStop(1, "rgba(255,220,80,0)");
+    c.fillStyle = gr;
+    c.fillRect(0, 0, 128, 128);
+  });
+  const sp = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: t, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
+  );
+  sp.scale.setScalar(3);
+  return sp;
+}
+
+/** A golden football on a stand. */
+function makeGoldenBall(): THREE.Group {
+  const g = new THREE.Group();
+  const patches = tex(256, 128, (c) => {
+    c.fillStyle = "#ffcf2e";
+    c.fillRect(0, 0, 256, 128);
+    c.fillStyle = "#c98a00";
+    for (let r = 0; r < 4; r++) {
+      for (let k = 0; k < 8; k++) {
+        c.beginPath();
+        c.arc(k * 32 + (r % 2) * 16 + 8, r * 32 + 16, 8, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+  });
+  const ball = new THREE.Mesh(
+    new THREE.SphereGeometry(0.46, 20, 14),
+    new THREE.MeshLambertMaterial({ map: patches, emissive: "#7a4d00" }),
+  );
+  ball.position.y = 0.3;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.32, 0.26, 12), lam("#22232a"));
+  base.position.y = -0.3;
+  g.add(glowSprite(), ball, base);
+  return g;
+}
+
+/** A golden winners' cup. */
+function makeCup(): THREE.Group {
+  const g = new THREE.Group();
+  const pts = [
+    [0.3, 0], [0.32, 0.1], [0.2, 0.16], [0.1, 0.34], [0.09, 0.52], [0.17, 0.7],
+    [0.3, 0.84], [0.34, 1], [0.29, 1.12], [0.16, 1.2], [0, 1.22],
+  ].map(([r, y]) => new THREE.Vector2(r, y));
+  const cup = new THREE.Mesh(new THREE.LatheGeometry(pts, 16), GOLD());
+  cup.position.y = -0.6;
+  for (const y of [-0.52, -0.42]) {
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.05, 16), lam("#0a9a3c"));
+    band.position.y = y;
+    g.add(band);
+  }
+  g.add(glowSprite(), cup);
+  g.scale.setScalar(1.15);
+  return g;
+}
+
+const CONFETTI = 260;
+
 export function buildWorld(): World {
   const root = new THREE.Group();
   const road = roadTexture();
@@ -487,11 +677,52 @@ export function buildWorld(): World {
   coins.count = 0;
   root.add(coins);
 
+  const bolas = pool(3, makeGoldenBall);
+  const copas = pool(3, makeCup);
+
+  // Confetti falling over the street
+  const cPos = new Float32Array(CONFETTI * 3);
+  const cBase = new Float32Array(CONFETTI * 3);
+  const cCol = new Float32Array(CONFETTI * 3);
+  const cr2 = seeded(99);
+  const cc = new THREE.Color();
+  const confCols = ["#ffd900", "#0a9a3c", "#1c46b0", "#ffffff", "#ff4fa3"];
+  for (let i = 0; i < CONFETTI; i++) {
+    cBase[i * 3] = (cr2() - 0.5) * 18;
+    cBase[i * 3 + 1] = cr2() * 12;
+    cBase[i * 3 + 2] = cr2() * 46;
+    cc.set(confCols[i % confCols.length] ?? "#fff");
+    cCol[i * 3] = cc.r;
+    cCol[i * 3 + 1] = cc.g;
+    cCol[i * 3 + 2] = cc.b;
+  }
+  const cGeo = new THREE.BufferGeometry();
+  cGeo.setAttribute("position", new THREE.BufferAttribute(cPos, 3));
+  cGeo.setAttribute("color", new THREE.BufferAttribute(cCol, 3));
+  const confetti = new THREE.Points(cGeo, new THREE.PointsMaterial({ size: 0.2, vertexColors: true }));
+  confetti.frustumCulled = false;
+  root.add(confetti);
+
   const playerSlot = new THREE.Group();
   const refSlot = new THREE.Group();
   root.add(playerSlot, refSlot);
 
-  const update = (dist: number) => {
+  const update = (dist: number, t: number) => {
+    for (const ch of [a, b]) {
+      const fa = ch.userData["fansA"] as THREE.Group;
+      const fb = ch.userData["fansB"] as THREE.Group;
+      fa.position.y = Math.abs(Math.sin(t * 5)) * 0.22;
+      fb.position.y = Math.abs(Math.cos(t * 5)) * 0.22;
+    }
+    for (let i = 0; i < CONFETTI; i++) {
+      const bx = cBase[i * 3] ?? 0;
+      const by = cBase[i * 3 + 1] ?? 0;
+      const bz = cBase[i * 3 + 2] ?? 0;
+      cPos[i * 3] = bx + Math.sin(t * 2 + i) * 0.35;
+      cPos[i * 3 + 1] = (((by - t * 1.6) % 12) + 12) % 12;
+      cPos[i * 3 + 2] = ((bz + dist) % 46) - 42;
+    }
+    cGeo.attributes["position"]!.needsUpdate = true;
     road.offset.y = (dist / TILE) % 1;
     grass.offset.y = (dist / TILE) % 1;
     const s = dist % CHUNK_LEN;
@@ -499,7 +730,7 @@ export function buildWorld(): World {
     b.position.z = 12 + s - CHUNK_LEN;
   };
 
-  return { root, playerSlot, refSlot, update, barriers, banners, buses, coins, sky: skyTexture() };
+  return { root, playerSlot, refSlot, update, barriers, banners, buses, bolas, copas, coins, sky: skyTexture() };
 }
 
 export const laneX = (lane: number) => lane * LANE_W;

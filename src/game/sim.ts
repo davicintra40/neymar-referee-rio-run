@@ -10,11 +10,35 @@ export const ROLL_TIME = 0.65;
 export const LANE_SNAP = 14;
 export const COIN_POINTS = 10;
 export const BUS_LEN = 8;
+export const METERS_PER_POINT = 3; // the score counts 1 point every 3 metres
+export const BOLA_POINTS = 100;
+export const COPA_POINTS = 300;
+export const BOLA_COINS = 20;
+export const COPA_COINS = 50;
+export const HARD_DIST = 2500; // distance at which the track is at its hardest
 
 export type Phase = "menu" | "run" | "caught";
 export type ObstacleKind = "barrier" | "banner" | "bus";
 export type Action = "left" | "right" | "jump" | "roll";
-export type SimEvent = "coin" | "jump" | "roll" | "lane" | "crash";
+export type SimEvent = "coin" | "jump" | "roll" | "lane" | "crash" | "bola" | "copa" | "shield";
+export type TrophyKind = "bola" | "copa";
+
+export interface Trophy {
+  kind: TrophyKind;
+  lane: number;
+  d: number;
+  y: number;
+}
+
+/** Small per-character abilities. The defaults mean "no ability". */
+export interface Perks {
+  magnet: number; // coin pick-up reach multiplier
+  scoreMult: number; // distance points multiplier
+  laneSnap: number; // lane change speed multiplier
+  shields: number; // crashes survived per run
+  coinMult: number; // wallet coins multiplier
+}
+export const NO_PERKS: Perks = { magnet: 1, scoreMult: 1, laneSnap: 1, shields: 0, coinMult: 1 };
 
 export interface Obstacle {
   kind: ObstacleKind;
@@ -40,6 +64,12 @@ export interface Sim {
   vy: number;
   rollT: number;
   coins: number;
+  bolas: number;
+  copas: number;
+  trophies: Trophy[];
+  nextTrophyD: number;
+  perks: Perks;
+  shields: number;
   caughtT: number;
   obstacles: Obstacle[];
   coinList: Coin[];
@@ -71,6 +101,12 @@ export function createSim(seed = 1): Sim {
     vy: 0,
     rollT: 0,
     coins: 0,
+    bolas: 0,
+    copas: 0,
+    trophies: [],
+    nextTrophyD: 150,
+    perks: NO_PERKS,
+    shields: 0,
     caughtT: 0,
     obstacles: [],
     coinList: [],
@@ -80,20 +116,50 @@ export function createSim(seed = 1): Sim {
   };
 }
 
-export function startRun(sim: Sim, seed: number): void {
+export function startRun(sim: Sim, seed: number, perks: Partial<Perks> = {}): void {
   Object.assign(sim, createSim(seed));
+  sim.perks = { ...NO_PERKS, ...perks };
+  sim.shields = sim.perks.shields;
   sim.phase = "run";
 }
 
 export function score(sim: Sim): number {
-  return Math.floor(sim.dist) + sim.coins * COIN_POINTS;
+  return (
+    Math.floor((sim.dist / METERS_PER_POINT) * sim.perks.scoreMult) +
+    sim.coins * COIN_POINTS +
+    sim.bolas * BOLA_POINTS +
+    sim.copas * COPA_POINTS
+  );
+}
+
+/** Coins the run adds to the player's wallet. */
+export function coinsEarned(sim: Sim): number {
+  return (sim.coins + sim.bolas * BOLA_COINS + sim.copas * COPA_COINS) * sim.perks.coinMult;
+}
+
+/** 0 at the start, 1 once the run has reached HARD_DIST. */
+export function difficulty(dist: number): number {
+  return Math.max(0, Math.min(1, dist / HARD_DIST));
+}
+
+/** Chance of a row blocking 1, 2 or 3 lanes at this difficulty. */
+export function blockedChances(diff: number): [number, number, number] {
+  const one = 0.6 - 0.45 * diff;
+  const three = 0.04 + 0.26 * diff;
+  return [one, 1 - one - three, three];
+}
+
+/** Metres between two rows of obstacles: shorter reaction time as it gets harder. */
+export function rowGap(speed: number, diff: number, rnd: number): number {
+  return 14 + speed * (0.75 - 0.3 * diff) + rnd * 6;
 }
 
 function spawnRow(sim: Sim, d: number): number {
   const r = sim.rng;
   const lanes = [-1, 0, 1].sort(() => r() - 0.5);
   const roll = r();
-  const blocked = roll < 0.4 ? 1 : roll < 0.9 ? 2 : 3;
+  const [p1, p2] = blockedChances(difficulty(d));
+  const blocked = roll < p1 ? 1 : roll < p1 + p2 ? 2 : 3;
   let extra = 0;
   const free: number[] = [];
   lanes.forEach((lane, i) => {
@@ -154,7 +220,7 @@ export function step(sim: Sim, dt: number, actions: Action[]): void {
 
   sim.speed = Math.min(MAX_SPEED, sim.speed + ACCEL * dt);
   sim.dist += sim.speed * dt;
-  sim.x += (sim.lane * LANE_W - sim.x) * (1 - Math.exp(-LANE_SNAP * dt));
+  sim.x += (sim.lane * LANE_W - sim.x) * (1 - Math.exp(-LANE_SNAP * sim.perks.laneSnap * dt));
   if (sim.y > 0 || sim.vy > 0) {
     sim.vy -= GRAVITY * dt;
     sim.y += sim.vy * dt;
@@ -166,8 +232,18 @@ export function step(sim: Sim, dt: number, actions: Action[]): void {
   if (sim.rollT > 0 && sim.y === 0) sim.rollT = Math.max(0, sim.rollT - dt);
 
   while (sim.nextRowD < sim.dist + 130) {
-    const extra = spawnRow(sim, sim.nextRowD);
-    sim.nextRowD += 15 + sim.speed * 0.6 + sim.rng() * 6 + extra;
+    const rowD = sim.nextRowD;
+    const extra = spawnRow(sim, rowD);
+    sim.nextRowD += rowGap(sim.speed, difficulty(rowD), sim.rng()) + extra;
+    if (rowD >= sim.nextTrophyD) {
+      sim.trophies.push({
+        kind: sim.rng() < 0.3 ? "copa" : "bola",
+        lane: Math.floor(sim.rng() * 3) - 1,
+        d: sim.nextRowD - 7,
+        y: 1.2,
+      });
+      sim.nextTrophyD = rowD + 220 + sim.rng() * 120;
+    }
   }
 
   for (const o of sim.obstacles) {
@@ -177,6 +253,12 @@ export function step(sim: Sim, dt: number, actions: Action[]): void {
       o.kind === "bus" ||
       (o.kind === "barrier" && sim.y < 0.85) ||
       (o.kind === "banner" && sim.rollT <= 0);
+    if (hit && sim.shields > 0) {
+      sim.shields -= 1;
+      sim.obstacles = sim.obstacles.filter((x) => x !== o);
+      sim.events.push("shield");
+      break;
+    }
     if (hit) {
       sim.phase = "caught";
       sim.caughtT = 0;
@@ -188,12 +270,23 @@ export function step(sim: Sim, dt: number, actions: Action[]): void {
   sim.coinList = sim.coinList.filter((c) => {
     if (c.d < sim.dist - 12) return false;
     const got =
-      Math.abs(c.d - sim.dist) < 0.9 &&
-      Math.abs(sim.x - c.lane * LANE_W) < 1 &&
+      Math.abs(c.d - sim.dist) < 0.9 * sim.perks.magnet &&
+      Math.abs(sim.x - c.lane * LANE_W) < 1 * sim.perks.magnet &&
       Math.abs(sim.y + 0.9 - c.y) < 1.3;
     if (got) {
       sim.coins += 1;
       sim.events.push("coin");
+    }
+    return !got;
+  });
+  sim.trophies = sim.trophies.filter((tr) => {
+    if (tr.d < sim.dist - 12) return false;
+    const got =
+      Math.abs(tr.d - sim.dist) < 1.1 && Math.abs(sim.x - tr.lane * LANE_W) < 1.1 && sim.y < 2.4;
+    if (got) {
+      if (tr.kind === "bola") sim.bolas += 1;
+      else sim.copas += 1;
+      sim.events.push(tr.kind);
     }
     return !got;
   });
