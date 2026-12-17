@@ -154,3 +154,36 @@
     color: var(--color-foreground);
   }
 }
+
+@theme {
+  --font-display: "Bungee", "Arial Black", sans-serif;
+  --color-sun: oklch(0.89 0.18 98);
+  --color-pitch: oklch(0.6 0.17 150);
+  --color-ocean: oklch(0.42 0.17 264);
+  --color-ink: oklch(0.2 0.03 264);
+  --color-card-red: oklch(0.58 0.23 25);
+}
+
+@utility game-title {
+  font-family: var(--font-display);
+  color: var(--color-sun);
+  text-shadow:
+    0 4px 0 var(--color-pitch),
+    0 8px 0 var(--color-ocean),
+    0 12px 18px oklch(0 0 0 / 0.45);
+  letter-spacing: 0.02em;
+  line-height: 0.95;
+}
+
+@utility game-btn {
+  font-family: var(--font-display);
+  background: var(--color-sun);
+  color: var(--color-ink);
+  border-radius: 1rem;
+  box-shadow: 0 6px 0 var(--color-pitch), 0 10px 18px oklch(0 0 0 / 0.35);
+  transition: transform 0.08s, box-shadow 0.08s;
+  &:active {
+    transform: translateY(4px);
+    box-shadow: 0 2px 0 var(--color-pitch);
+  }
+}

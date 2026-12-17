@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Game structure
+- Game rules live in `src/game/sim.ts` as plain TypeScript (no React, no three.js) with tests in `src/test/sim.test.ts`; the scene only draws sim state. Why: rules can be checked without a GPU.
+- `src/game/world.ts` builds three.js objects procedurally (canvas textures, blocky characters); `src/game/Game.tsx` holds the single `useFrame` stepper and the DOM HUD. Why: per-frame state stays out of React.
+- The game route is `ssr: false`. Why: `<Canvas>` must never render on the server.
